@@ -1,19 +1,18 @@
-# TexturaFX v0.1
+# TexturaFX v0.2 - Secuenciador de efectos de 32 pasos
 
-## Compilar en Windows (local)
-Requisitos: Visual Studio 2022 (carga "Desarrollo de escritorio con C++"), CMake y Git.
+## Archivos que cambian respecto a v0.1
+- CMakeLists.txt            (reemplazar)
+- Source/PluginProcessor.h  (reemplazar)
+- Source/PluginProcessor.cpp(reemplazar)
+- Source/PluginEditor.h     (NUEVO)
+- Source/PluginEditor.cpp   (NUEVO)
+- Source/CustomLookAndFeel.h(NUEVO)
+El workflow .github/workflows/build.yml no cambia.
 
-    cmake -B build
-    cmake --build build --config Release
-
-El plugin queda en: build\TexturaFX_artefacts\Release\VST3\TexturaFX.vst3
-Copialo a: C:\Program Files\Common Files\VST3\
-
-## Compilar sin instalar nada (GitHub Actions)
-Sube la carpeta a un repo de GitHub. En la pestana Actions, cada push compila
-y deja el .vst3 descargable en "Artifacts".
-
-## En FL Studio
-Options > Manage plugins > Find installed plugins (Start scan).
-Aparecera en el navegador de plugins como TexturaFX (efecto).
-Con el plugin cargado, cierra FL antes de recompilar o el archivo estara bloqueado.
+## Uso
+- Clic y arrastre en la rejilla: pinta/borra (el primer clic decide). Clic derecho: borra.
+- Barras MOD: dibuja la curva. Clic derecho en una barra la devuelve a neutro (linea punteada).
+- Selector del carril MOD: elige si modula Filter, Delay Tone o ambos (cantidad = Mod Amount).
+- Dado: patron aleatorio. CLEAR: vacia la rejilla.
+- Con FL Studio parado el reloj corre solo (a 120 bpm o el ultimo tempo) para que puedas probar.
+- 32 pasos = 2 compases de semicorcheas (8 negras), sincronizado al ppq del DAW.
