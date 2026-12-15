@@ -1,14 +1,15 @@
 #pragma once
 #include "PluginProcessor.h"
 #include "CustomLookAndFeel.h"
+#include <functional>
 
 //==============================================================================
-//  Rejilla 4 x 32 (clic y arrastre para pintar; clic derecho para borrar)
+//  Rejilla 8 x 32 (clic y arrastre para pintar; clic derecho para borrar)
 //==============================================================================
 class PatternGrid : public juce::Component
 {
 public:
-    static constexpr int labelW  = 74;
+    static constexpr int labelW  = 90;
     static constexpr int headerH = 14;
 
     explicit PatternGrid (TexturaProcessor& p) : proc (p) {}
@@ -18,14 +19,15 @@ public:
     void mouseDrag (const juce::MouseEvent& e) override;
     void mouseUp   (const juce::MouseEvent&) override { dragging = false; lastRow = lastCol = -1; }
 
-    static juce::Colour rowColour (int row) { return (row % 2 == 0) ? Palette::amber : Palette::cyan; }
+    void setSelectedRow (int r) { selectedRow = r; repaint(); }
+    std::function<void (int)> onSelectRow;
 
 private:
     bool cellAt (juce::Point<float> p, int& row, int& col, bool clampToBounds) const;
 
     TexturaProcessor& proc;
     bool paintValue = true, dragging = false;
-    int lastRow = -1, lastCol = -1;
+    int lastRow = -1, lastCol = -1, selectedRow = 0;
 };
 
 //==============================================================================
@@ -89,14 +91,84 @@ public:
         g.setColour (over || down ? Palette::amber : Palette::panelEdge);
         g.drawRoundedRectangle (r, 7.f, 1.5f);
 
-        const auto pip = down ? juce::Colours::black : Palette::amber;
-        g.setColour (pip);
+        g.setColour (down ? juce::Colours::black : Palette::amber);
         const float s = r.getWidth() * 0.22f, rad = r.getWidth() * 0.075f;
         const auto c = r.getCentre();
         const juce::Point<float> pts[5] = { { c.x - s, c.y - s }, { c.x + s, c.y - s }, c,
                                             { c.x - s, c.y + s }, { c.x + s, c.y + s } };
         for (auto& p : pts) g.fillEllipse (p.x - rad, p.y - rad, rad * 2.f, rad * 2.f);
     }
+};
+
+//==============================================================================
+//  Barra de presets:  <  nombre . estilo  >
+//==============================================================================
+class PresetBar : public juce::Component
+{
+public:
+    explicit PresetBar (TexturaProcessor& p) : proc (p) {}
+
+    void paint (juce::Graphics& g) override;
+    void mouseDown (const juce::MouseEvent& e) override;
+    void mouseMove (const juce::MouseEvent& e) override { hover = zoneAt (e.x); repaint(); }
+    void mouseExit (const juce::MouseEvent&) override { hover = -1; repaint(); }
+
+    std::function<void()> onOpen;
+
+private:
+    int zoneAt (int x) const { return x < 30 ? 0 : (x > getWidth() - 30 ? 2 : 1); }   // 0 prev, 1 nombre, 2 next
+    TexturaProcessor& proc;
+    int hover = -1;
+};
+
+//==============================================================================
+//  Navegador de presets (superpuesto): buscar por nombre, estilo, tonalidad o efecto
+//==============================================================================
+class PresetBrowser : public juce::Component
+{
+public:
+    PresetBrowser (TexturaProcessor& p, std::function<void()> closeFn);
+    ~PresetBrowser() override;
+
+    void paint (juce::Graphics& g) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override {}      // bloquea clics hacia lo que hay debajo
+    bool keyPressed (const juce::KeyPress& k) override;
+    void open();
+
+private:
+    struct StyleModel  : juce::ListBoxModel
+    {
+        PresetBrowser& o;  explicit StyleModel (PresetBrowser& b) : o (b) {}
+        int getNumRows() override { return o.styles.size() + 1; }
+        void paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool sel) override;
+        void selectedRowsChanged (int) override { o.refresh(); }
+    };
+    struct PresetModel : juce::ListBoxModel
+    {
+        PresetBrowser& o;  explicit PresetModel (PresetBrowser& b) : o (b) {}
+        int getNumRows() override { return (int) o.shown.size(); }
+        void paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool sel) override;
+        void selectedRowsChanged (int last) override;
+        void listBoxItemDoubleClicked (int, const juce::MouseEvent&) override { o.close(); }
+        void returnKeyPressed (int) override { o.close(); }
+    };
+
+    void refresh();
+    void close() { if (closeCallback) closeCallback(); }
+    void askSave();
+
+    TexturaProcessor& proc;
+    std::function<void()> closeCallback;
+    juce::StringArray styles;
+    std::vector<int> shown;
+    bool ignoreSelection = false;
+
+    StyleModel styleModel { *this };
+    PresetModel presetModel { *this };
+    juce::ListBox styleList, presetList;
+    juce::TextEditor search;
+    juce::TextButton closeButton { "X" }, saveButton { "SAVE AS..." }, folderButton { "FOLDER" };
 };
 
 //==============================================================================
@@ -108,6 +180,8 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void selectRow (int r);
+    void showBrowser();
 
 private:
     void timerCallback() override;
@@ -118,13 +192,17 @@ private:
     PatternGrid grid;
     ModLane     lane;
     DiceButton  diceButton;
+    PresetBar   presetBar;
     juce::TextButton clearButton { "CLEAR" };
     juce::ComboBox targetBox;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> targetAttach;
 
-    std::vector<std::unique_ptr<KnobComponent>> mainKnobs, smallKnobs;
+    std::vector<std::unique_ptr<KnobComponent>> rowKnobs[TexturaProcessor::numRows];
+    std::vector<std::unique_ptr<KnobComponent>> globalKnobs;
+    int selectedRow = 0;
 
-    juce::Rectangle<int> gridPanel, modPanel, knobPanel;
+    PresetBrowser browser;
+    juce::Rectangle<int> gridPanel, modPanel, bottomPanel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TexturaEditor)
 };

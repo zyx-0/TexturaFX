@@ -6,15 +6,28 @@
 #include <vector>
 
 //==============================================================================
-//  TexturaFX - secuenciador de efectos de 32 pasos
-//  Cadena en serie:  Filter -> Stutter -> Tape/Vinyl  ->  (+ Mod Delay en paralelo)
+//  TexturaFX v0.3 - secuenciador de efectos de 32 pasos, 8 carriles
+//
+//  Serie:  Filter > Stutter > Pulsar > Tape/Vinyl > Chorus > Resonator
+//  Envios paralelos (su cola sigue sonando): Resonator (excitacion), Delay, Nebula (reverb)
 //==============================================================================
 class TexturaProcessor : public juce::AudioProcessor
 {
 public:
-    static constexpr int numRows  = 4;
+    static constexpr int numRows  = 8;
     static constexpr int numSteps = 32;
-    enum Row { rowFilter = 0, rowStutter, rowTape, rowDelay };
+    enum Row { rowFilter = 0, rowStutter, rowPulsar, rowTape, rowChorus, rowResonator, rowDelay, rowNebula };
+
+    //--- preset (de fabrica o de usuario)
+    struct Preset
+    {
+        juce::String name, style, key;
+        std::array<uint32_t, numRows> rows {};
+        std::array<float, numSteps>   mod {};
+        std::vector<std::pair<juce::String, float>> params;   // valores reales sobre los defaults (fabrica)
+        juce::ValueTree userState;                            // estado completo (usuario)
+        bool isUser = false;
+    };
 
     TexturaProcessor();
     ~TexturaProcessor() override = default;
@@ -31,7 +44,7 @@ public:
     bool acceptsMidi() const override { return false; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 4.0; }
+    double getTailLengthSeconds() const override { return 6.0; }
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -42,7 +55,7 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
-    // ---- Patron (lo usan GUI y audio; atomicos => sin bloqueos) ----
+    // ---- Patron (GUI y audio comparten atomicos: sin bloqueos) ----
     bool  getCell (int row, int col) const noexcept
     {
         return grid[(size_t) (row * numSteps + col)].load (std::memory_order_relaxed) != 0;
@@ -59,7 +72,18 @@ public:
 
     void clearPattern();
     void randomizePattern();
-    void loadDefaultPattern();
+
+    // ---- Presets ----
+    int  getNumPresets() const { return (int) presets.size(); }
+    const Preset& getPreset (int i) const { return presets[(size_t) i]; }
+    void loadPreset (int index);
+    void stepPreset (int delta);
+    int  getCurrentPresetIndex() const { return currentPreset; }
+    juce::String getCurrentPresetLabel() const;
+    juce::StringArray getStyles() const;
+    bool saveUserPreset (const juce::String& name, const juce::String& style);
+    void scanUserPresets();
+    static juce::File getUserPresetDir();
 
     // ---- Info para la GUI ----
     std::atomic<float> playPos     { 0.f };     // posicion en pasos, 0..32 (fraccionaria)
@@ -69,10 +93,12 @@ public:
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+    static std::vector<Preset> makeFactoryPresets();     // FactoryPresets.cpp
 
     juce::String gridToString() const;
     juce::String modToString() const;
     void loadPatternFromState (const juce::ValueTree& state);
+    void setRealValue (const juce::String& id, float value);
 
     void triggerStutter (int rateIdx, double beatSamples);
 
@@ -97,36 +123,51 @@ private:
             return at (di) * (1.f - fr) + at (di + 1) * fr;
         }
     };
+    struct Comb { Ring ring; float lp = 0.f; };
 
     // patron
     std::array<std::atomic<uint8_t>, numRows * numSteps> grid;
     std::array<std::atomic<float>, numSteps> modTrack;
 
+    // presets
+    std::vector<Preset> presets;
+    int factoryCount = 0, currentPreset = -1;
+    juce::String currentName, currentStyle;
+
     // parametros (punteros cacheados)
-    std::atomic<float> *pCutoff, *pRes, *pStutterRate, *pDrive, *pTapeStop, *pDelayTime, *pFeedback,
-                       *pModRate, *pModDepth, *pTone, *pModAmt, *pModTarget, *pMix;
+    struct Params
+    {
+        std::atomic<float> *cutoff, *res, *filterType, *stutterRate, *stutterDir, *pulsarRate, *pulsarDepth,
+            *pulsarShape, *drive, *tapeStop, *wow, *dust, *chorusRate, *chorusDepth, *chorusMix, *resKey,
+            *resChord, *resOct, *resDecay, *resTone, *delayTime, *feedback, *modRate, *modDepth, *tone,
+            *nebSize, *nebDamp, *nebLevel, *mix, *modAmt, *modTarget;
+    } pr {};
 
     // DSP
-    double sr = 44100.0;
-    double lastBpm = 120.0;
-    double freeRunPpq = 0.0;
+    double sr = 44100.0, lastBpm = 120.0, freeRunPpq = 0.0;
     int    lastStep = -1;
-    std::array<bool, numRows> prevOn { { false, false, false, false } };
+    std::array<bool, numRows> prevOn {};
 
     juce::dsp::StateVariableTPTFilter<float> filter;
+    int lastFilterType = -1;
 
-    std::array<Ring, 2> stutRing, tapeRing, delayRing;
+    std::array<Ring, 2> stutRing, tapeRing, delayRing, chorusRing;
+    std::array<std::array<Comb, 4>, 2> combs;
+    float combCur[4] { -1.f, -1.f, -1.f, -1.f };
     std::array<std::vector<float>, 2> cap;
     int capSize = 0, capLen = 0, stutPos = 0;
     bool hasCapture = false;
 
-    float tapeDelay = 0.f, tapeSpeed = 1.f, wowPhase = 0.f, flutterPhase = 0.f;
-    float crackleEnv = 0.f;
+    float tapeDelay = 0.f, tapeSpeed = 1.f, wowPhase = 0.f, flutterPhase = 0.f, crackleEnv = 0.f;
     float lpState[2] { 0.f, 0.f };
-    float lfoPhase = 0.f;
+    float lfoPhase = 0.f, chorusPhase = 0.f, pulsarGain = 1.f;
+
+    juce::Reverb reverb;
+    std::array<std::vector<float>, 2> dryBuf, wetBuf, nebBuf;
+    std::vector<float> mixBuf;
 
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> rowGain[numRows];
-    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> smMod, smTime, smFeedback, smMix, smTone;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> smMod, smTime, smFeedback, smMix, smTone, smNeb;
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> smCutoff;
 
     juce::Random audioRandom;

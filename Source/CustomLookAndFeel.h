@@ -13,6 +13,15 @@ namespace Palette
     inline const juce::Colour textDim   { 0xff6B7280 };
     inline const juce::Colour amber     { 0xffFF7A00 };
     inline const juce::Colour cyan      { 0xff00E5FF };
+
+    // un color por carril: Filter, Stutter, Pulsar, Tape, Chorus, Resonator, Delay, Nebula
+    inline juce::Colour rowColour (int row)
+    {
+        static const juce::Colour c[8] = { juce::Colour (0xffFF7A00), juce::Colour (0xff00E5FF), juce::Colour (0xffFFD23F),
+                                           juce::Colour (0xffFF5C6C), juce::Colour (0xffC77DFF), juce::Colour (0xff3DDC97),
+                                           juce::Colour (0xff4DA3FF), juce::Colour (0xffFF7AC6) };
+        return c[juce::jlimit (0, 7, row)];
+    }
 }
 
 //==============================================================================

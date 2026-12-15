@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(TexturaFX VERSION 0.2.0)
+project(TexturaFX VERSION 0.3.0)
 
 set(CMAKE_CXX_STANDARD 17)
 include(FetchContent)
@@ -23,6 +23,7 @@ juce_add_plugin(TexturaFX
 target_sources(TexturaFX PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginProcessor.h
+    Source/FactoryPresets.cpp
     Source/PluginEditor.cpp
     Source/PluginEditor.h
     Source/CustomLookAndFeel.h)
